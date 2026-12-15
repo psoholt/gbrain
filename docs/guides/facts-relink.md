@@ -115,6 +115,27 @@ gbrain forget <fact-id>
 gbrain remember "<the fact>" --provenance "<source>" --entity <slug>
 ```
 
+## Two names for one person with no page
+
+A name with no page keys its facts under its own slug. "Alice" and "Alice
+Example" therefore give two keys, `alice` and `alice-example`, and recall of
+one does not show the other. GBrain never joins names on resemblance, because a
+second Alice would be misfiled. When you know they are the same, join them:
+
+**Say to your agent:** *"Alice and Alice Example are the same person; merge their facts."*
+
+```bash
+gbrain facts merge-entity alice alice-example                                  # preview; writes nothing
+gbrain facts merge-entity alice alice-example --apply --backup ~/alice.json    # merge
+```
+
+The first name's facts move onto the second in place, so ids, dates, provenance
+and trust stay; none is deleted, and exact duplicates are listed and kept.
+`--apply` first writes the rows of both keys, as stored, to a new file. From then
+on `remember` and `recall` read `alice` as `alice-example`. A page named `alice`,
+or with that alias, takes the name back. A name that has a page, and facts read
+from a page, are refused: give the page an alias instead.
+
 ## Conversation facts
 
 Facts `gbrain extract-conversation-facts` stored without an entity belong to

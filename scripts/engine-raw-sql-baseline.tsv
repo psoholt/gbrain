@@ -451,6 +451,7 @@ src/core/embedding-readiness.ts	execute_raw	5
 src/core/embedding-restamp.ts	execute_raw	2
 src/core/embedding-state.ts	execute_raw	1
 src/core/enrichment-service.ts	execute_raw	2
+src/core/entities/merged-keys.ts	execute_raw	1	merged fact keys: the alias read beside the entity resolver (resolve.ts), which is still raw SQL and converts with it
 src/core/entities/near-name.ts	execute_raw	1
 src/core/entities/resolve-on-save.ts	execute_raw	1	GBRA-574 F #9674 (opened before this ratchet): the live-page check before keeping an unbacked name tag
 src/core/entities/resolve.ts	execute_raw	13
@@ -483,6 +484,7 @@ src/core/facts/dead-absorb-retry.ts	execute_raw	2
 src/core/facts/derivation-inputs.ts	execute_raw	7	#9653: releaseHiddenMoment, a delete of an already-hidden page ends the automatic purge hold
 src/core/facts/drain.ts	execute_raw	2
 src/core/facts/embedding-identity.ts	execute_raw	2
+src/core/facts/entity-merge.ts	execute_raw	6	gbrain facts merge-entity: one local transaction over facts, withdrawals and slug_aliases; the sibling relink and phantom-redirect moves are still raw SQL and convert with it
 src/core/facts/facts-home.ts	execute_raw	4
 src/core/facts/fence-fact-append.ts	execute_raw	4
 src/core/facts/fence-write.ts	execute_raw	2
