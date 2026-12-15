@@ -3,11 +3,13 @@
  * entity they are about. Trusted local CLI only; the work lives in
  * src/core/facts/relink.ts and src/core/facts/relink-publish.ts.
  */
+import { writeFileSync } from 'node:fs';
 import type { BrainEngine } from '../core/engine.ts';
 import type { GBrainConfig } from '../core/config.ts';
 import { RELINK_DEFAULT_LIMIT, RELINK_DEFAULT_MAX_USD, runFactsRelink, type RelinkOptions, type RelinkReport } from '../core/facts/relink.ts';
 import { RELINK_REASONS, type RelinkReason } from '../core/facts/relink-reasons.ts';
 import { CONVERSATION_RELINK_PAGES, runConversationRelink, type ConversationRelinkReport } from '../core/facts/conversation-relink.ts';
+import { mergeFactEntity, type EntityMergeReport } from '../core/facts/entity-merge.ts';
 import { DEFAULT_MAX_RESUBMITS, FACTS_ABSORB_RETRY_MAX_KEY, factsRetryDeadCommand, readDeadFactsAbsorbRetry, updateDeadFactsAbsorbKeys } from '../core/facts/dead-absorb-retry.ts';
 
 export function factsHelpText(): string {
@@ -16,6 +18,7 @@ export function factsHelpText(): string {
 Subcommands:
   relink      Link facts saved without an entity to the person, company or
               project they are about, onto that entity page's ## Facts fence.
+  merge-entity  Join two names of one entity that has no page.
   retry-dead  Show or reset the retry set of dead page-write facts-absorb jobs.
 
 gbrain facts relink [flags]
@@ -47,6 +50,13 @@ Relink never creates pages and never supersedes a fact. Exact duplicates are
 retired (expired, kept in history). Linked facts are queued for the System One
 conflict sweep when that slot is on. Free tiers cost nothing; the model tier
 uses facts.extraction_model and stops at --max-usd.
+
+gbrain facts merge-entity <from> <to> [--source <id>] [--apply --backup <file>] [--json]
+  Move every fact saved under the name key <from> onto <to>, and read <from> as
+  <to> from then on (remember and recall). For two spellings of one person or
+  thing that has no page. Previews unless --apply; --apply writes the rows of
+  both keys, as stored, to a new JSON file first. Facts keep their ids, dates
+  and provenance; none is deleted, and exact duplicates are listed and kept.
 
 gbrain facts retry-dead [--list] [--json]
 gbrain facts retry-dead --reset <key>|--all [--json]
@@ -218,6 +228,44 @@ async function runRetryDead(engine: BrainEngine, args: string[]): Promise<number
   return 0;
 }
 
+export function formatEntityMergeReport(r: EntityMergeReport, backup?: string): string {
+  const lines = [`${r.dry_run ? 'DRY RUN: would move' : 'Moved'} ${r.moved} fact(s) from ${r.from} to ${r.to} in source ${r.source_id}.`,
+    `  ${r.from}: ${r.before.from} -> ${r.after.from}`, `  ${r.to}: ${r.before.to} -> ${r.after.to}`];
+  if (r.exact_duplicates.length) lines.push(`Exact duplicates kept (recall shows one of each): ${r.exact_duplicates.map(([a, b]) => `#${a} = #${b}`).join(', ')}`);
+  lines.push(r.dry_run ? `Apply with:\n  gbrain facts merge-entity ${r.from} ${r.to} --source ${r.source_id} --apply --backup <new file>` : `${r.from} now reads as ${r.to}. Rows before the merge: ${backup}`);
+  return lines.join('\n');
+}
+
+async function runMergeEntity(engine: BrainEngine, args: string[], source: string): Promise<number> {
+  const keys: string[] = [];
+  let sourceId = source;
+  let backup: string | undefined;
+  let apply = false;
+  let json = false;
+  const usage = (message: string) => { console.error(`gbrain facts merge-entity: ${message}`); return 1; };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '--apply') apply = true;
+    else if (a === '--json') json = true;
+    else if (a === '--source' || a === '--backup') {
+      const v = args[++i];
+      if (v === undefined || v.startsWith('--')) return usage(`${a} requires a value`);
+      if (a === '--source') sourceId = v; else backup = v;
+    } else if (a.startsWith('--')) return usage(`unknown flag ${a}`);
+    else keys.push(a);
+  }
+  if (keys.length !== 2) return usage('name the key to move and the key to keep, as recall prints them in entity_slug.');
+  if (apply && !backup) return usage('--apply needs --backup <file> for the rows as they are now.');
+  try {
+    const report = await mergeFactEntity(engine, { sourceId, from: keys[0]!, to: keys[1]!, dryRun: !apply,
+      backup: snapshot => writeFileSync(backup!, JSON.stringify(snapshot, null, 2) + '\n', { flag: 'wx', mode: 0o600 }) });
+    console.log(json ? JSON.stringify(report, null, 2) : formatEntityMergeReport(report, backup));
+    return 0;
+  } catch (error) {
+    return usage(error instanceof Error ? error.message : String(error));
+  }
+}
+
 /** Exit code: 0 for complete and partial runs (limit or budget), 1 for usage errors. */
 export async function runFactsCommand(engine: BrainEngine, args: string[], config: GBrainConfig, sourceId: string): Promise<number> {
   const sub = args[0];
@@ -226,6 +274,7 @@ export async function runFactsCommand(engine: BrainEngine, args: string[], confi
     return 0;
   }
   if (sub === 'retry-dead') return runRetryDead(engine, args.slice(1));
+  if (sub === 'merge-entity') return runMergeEntity(engine, args.slice(1), sourceId);
   if (sub !== 'relink') {
     console.error(`gbrain facts: unknown subcommand ${sub}\n\n${factsHelpText()}`);
     return 1;

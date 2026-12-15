@@ -34,6 +34,7 @@ import { privatePagesFilterForCaller, remoteReadFloorSql } from '../search/priva
 import { rankingLinkSql } from '../link-ranking-policy.ts';
 import { isHoldingSlug } from '../facts-fence.ts';
 import { BASENAME_DIRS, PREFIX_EXPANSION_DIRS } from './basename-dirs.ts';
+import { mergedEntityKey } from './merged-keys.ts';
 
 /**
  * Canonicalize a free-form entity reference to a page slug.
@@ -45,7 +46,8 @@ import { BASENAME_DIRS, PREFIX_EXPANSION_DIRS } from './basename-dirs.ts';
  *      it next, before any other page's alias, and so does (#6925) a
  *      slug-shaped organization reference's one live page under another
  *      organization directory (`companies/x` → `orgs/x`). Then an
- *      unambiguous alias.
+ *      unambiguous alias, then a fact key a person merged into another
+ *      (merged-keys.ts), which no page needs to back.
  *   2. Resolve a bare name only when prefix expansion finds one candidate,
  *      or one candidate whose title is exactly that name.
  *   3. For multi-token input, take a fuzzy candidate within the source only
@@ -90,6 +92,9 @@ export async function resolveEntitySlug(
 
   const aliased = await tryAliasExact(engine, source_id, trimmed);
   if (aliased) return aliased;
+
+  const merged = await tryMergedKey(engine, source_id, trimmed);
+  if (merged) return merged.slug;
 
   if (basenames.length > 1) return fallbackSlugify(trimmed);
 
@@ -406,6 +411,7 @@ export async function resolveEntitySlugWithSource(
   engine: BrainEngine,
   source_id: string,
   raw: string,
+  opts: { followMerge?: boolean } = {},
 ): Promise<ResolveResult | null> {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -429,6 +435,9 @@ export async function resolveEntitySlugWithSource(
   const aliased = await tryAliasExact(engine, source_id, trimmed);
   if (aliased) return { slug: aliased, source: 'alias_exact' };
 
+  const merged = opts.followMerge === false ? null : await tryMergedKey(engine, source_id, trimmed);
+  if (merged) return merged;
+
   if (basenames.length > 1) {
     const sibling = await siblingCanonical(engine, source_id, basenames.map(b => b.slug));
     return sibling ? { slug: sibling, source: 'fuzzy_match' } : fallbackResult(trimmed);
@@ -443,6 +452,15 @@ export async function resolveEntitySlugWithSource(
   }
 
   return fallbackResult(trimmed);
+}
+
+/**
+ * The surviving key of a merged one, resolved as if it had been asked for, one hop only. It stays `fallback_slugify`
+ * while no page backs the surviving key, so callers that need a page still see none.
+ */
+async function tryMergedKey(engine: BrainEngine, source_id: string, trimmed: string): Promise<ResolveResult | null> {
+  const key = await mergedEntityKey(engine, source_id, fallbackSlugify(trimmed));
+  return key ? resolveEntitySlugWithSource(engine, source_id, key, { followMerge: false }) : null;
 }
 
 function fallbackResult(trimmed: string): ResolveResult | null {

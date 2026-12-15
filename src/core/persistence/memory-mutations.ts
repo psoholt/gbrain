@@ -38,6 +38,7 @@ import { entityPageMissingNotice } from '../interop-notices.ts';
 import { otherMemberSubject, ownerSpeaksForItself, peoplePageMember } from '../access/member-facts.ts';
 import { isDerivationPrivate } from '../search/private-visibility.ts';
 import { refuseGuestSourceWrite } from '../guests/admission.ts';
+import { mergedEntityKey } from '../entities/merged-keys.ts';
 
 export { prepareMemoryMutation } from './memory-prepare.ts';
 /** Only semantic appends without an explicit caller revision can be recomputed. */
@@ -347,14 +348,21 @@ function withRememberTarget<T>(row: WriteRequest, reply: () => T): T {
  * entity page by identity evidence, else the call is refused with the pages
  * it could mean instead of keying the fact under a bare slug no page carries.
  * A name no page resembles keeps its slugified key, as a fact about an entity
- * with no page yet always has.
+ * with no page yet always has. A name whose key a person merged into another
+ * (entities/merged-keys.ts) is read as the surviving key.
  */
 async function resolveRememberEntity(ctx: OperationContext, sourceId: string, entity: string): Promise<{ slug: string }> {
-  const { entityReferenceCandidates, resolveEntitySlugWithSource, resolveStrictEntityReference } = await import('../entities/resolve.ts');
+  const { entityReferenceCandidates, fallbackSlugify, resolveEntitySlugWithSource, resolveStrictEntityReference } = await import('../entities/resolve.ts');
   if (entity.includes('/')) return (await resolveEntitySlugWithSource(ctx.engine, sourceId, entity))!;
   const excludePrivate = await resolveExcludePrivatePages(ctx.engine, ctx.remote);
   const strict = await resolveStrictEntityReference(ctx.engine, sourceId, entity, { sameName: true, excludePrivate, forCaller: true });
   if (strict.slug !== null) return { slug: strict.slug };
+  if (strict.miss === 'no_page' || strict.miss === 'unverified') {
+    const merged = await mergedEntityKey(ctx.engine, sourceId, fallbackSlugify(entity));
+    const target = merged ? await resolveStrictEntityReference(ctx.engine, sourceId, merged, { sameName: true, excludePrivate, forCaller: true }) : null;
+    if (target?.slug) return { slug: target.slug };
+    if (merged && target?.slug === null && target.miss === 'no_page') return { slug: merged };
+  }
   const candidates = await entityReferenceCandidates(ctx.engine, sourceId, entity, { excludePrivate, forCaller: true });
   if (strict.miss === 'no_page' && !candidates.length) {
     const unnamed = await resolveEntitySlugWithSource(ctx.engine, sourceId, entity);
